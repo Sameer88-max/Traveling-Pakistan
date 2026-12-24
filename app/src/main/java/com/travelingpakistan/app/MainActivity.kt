@@ -20,100 +20,144 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 
-private const val ADMIN_EMAIL = "tzindahai15@gmail.com"
+private const val OWNER_EMAIL = "tzindahai15@gmail.com"
+
 private val auth get() = FirebaseAuth.getInstance()
 private val db get() = FirebaseFirestore.getInstance()
+
 private val Blue = Color(0xFF245FE5)
 private val Navy = Color(0xFF101A35)
+private val Green = Color(0xFF138A52)
+private val Red = Color(0xFFCF3030)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { TravelingPakistanApp() }
+        setContent {
+            TravelingPakistanApp()
+        }
     }
 }
 
-private data class Ride(
+private data class RouteItem(
+    val id: String,
+    val from: String,
+    val to: String,
+    val vehicle: String,
+    val seat: String,
+    val fare: Double,
+    val active: Boolean
+)
+
+private data class DriverItem(
+    val uid: String,
+    val name: String,
+    val phone: String,
+    val vehicle: String,
+    val status: String,
+    val driverStatus: String
+)
+
+private data class BookingItem(
     val id: String,
     val customerId: String,
     val customerName: String,
     val customerPhone: String,
-    val vehicle: String,
-    val pickup: String,
-    val destination: String,
-    val seat: String,
-    val fare: Double,
-    val status: String,
     val driverId: String,
     val driverName: String,
     val driverPhone: String,
-    val rejectedDrivers: List<String>,
+    val routeId: String,
+    val from: String,
+    val to: String,
+    val vehicle: String,
+    val seat: String,
+    val fare: Double,
+    val status: String,
     val rating: Long
 )
 
-private fun com.google.firebase.firestore.DocumentSnapshot.asRide(): Ride? =
-    try {
-        Ride(
-            id = id,
-            customerId = getString("customerId") ?: "",
-            customerName = getString("customerName") ?: "Customer",
-            customerPhone = getString("customerPhone") ?: "",
-            vehicle = getString("vehicle") ?: "Bike",
-            pickup = getString("pickup") ?: "",
-            destination = getString("destination") ?: "",
-            seat = getString("seat") ?: "",
-            fare = getDouble("fare") ?: 0.0,
-            status = getString("status") ?: "pending",
-            driverId = getString("driverId") ?: "",
-            driverName = getString("driverName") ?: "",
-            driverPhone = getString("driverPhone") ?: "",
-            rejectedDrivers = get("rejectedDrivers") as? List<String> ?: emptyList(),
-            rating = getLong("rating") ?: 0L
-        )
-    } catch (_: Exception) {
-        null
-    }
+private fun com.google.firebase.firestore.DocumentSnapshot.toBooking(): BookingItem {
+    return BookingItem(
+        id = id,
+        customerId = getString("customerId") ?: "",
+        customerName = getString("customerName") ?: "",
+        customerPhone = getString("customerPhone") ?: "",
+        driverId = getString("driverId") ?: "",
+        driverName = getString("driverName") ?: "",
+        driverPhone = getString("driverPhone") ?: "",
+        routeId = getString("routeId") ?: "",
+        from = getString("from") ?: "",
+        to = getString("to") ?: "",
+        vehicle = getString("vehicle") ?: "",
+        seat = getString("seat") ?: "",
+        fare = getDouble("fare") ?: 0.0,
+        status = getString("status") ?: "pending",
+        rating = getLong("rating") ?: 0L
+    )
+}
+
+private fun com.google.firebase.firestore.DocumentSnapshot.toRoute(): RouteItem {
+    return RouteItem(
+        id = id,
+        from = getString("from") ?: "",
+        to = getString("to") ?: "",
+        vehicle = getString("vehicle") ?: "",
+        seat = getString("seat") ?: "",
+        fare = getDouble("fare") ?: 0.0,
+        active = getBoolean("active") ?: true
+    )
+}
+
+private fun com.google.firebase.firestore.DocumentSnapshot.toDriver(): DriverItem {
+    return DriverItem(
+        uid = id,
+        name = getString("name") ?: "",
+        phone = getString("phone") ?: "",
+        vehicle = getString("vehicle") ?: "",
+        status = getString("status") ?: "Offline",
+        driverStatus = getString("driverStatus") ?: "pending"
+    )
+}
 
 @Composable
 private fun TravelingPakistanApp() {
-    var screen by remember { mutableStateOf("auth") }
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
+    var screen by remember { mutableStateOf("login") }
     var message by remember { mutableStateOf("") }
-    var rides by remember { mutableStateOf(emptyList<Ride>()) }
-    var commission by remember { mutableStateOf("10") }
-    var registration by remember { mutableStateOf<ListenerRegistration?>(null) }
+    var userName by remember { mutableStateOf("") }
+    var userPhone by remember { mutableStateOf("") }
+
+    var routes by remember { mutableStateOf(emptyList<RouteItem>()) }
+    var bookings by remember { mutableStateOf(emptyList<BookingItem>()) }
+    var drivers by remember { mutableStateOf(emptyList<DriverItem>()) }
+
+    var listener by remember { mutableStateOf<ListenerRegistration?>(null) }
 
     fun logout() {
-        registration?.remove()
-        registration = null
+        listener?.remove()
+        listener = null
         auth.signOut()
-        screen = "auth"
-        name = ""
-        phone = ""
-        rides = emptyList()
+        screen = "login"
         message = ""
+        routes = emptyList()
+        bookings = emptyList()
+        drivers = emptyList()
     }
 
-    fun openProfile() {
+    fun loadAccount() {
         val user = auth.currentUser ?: return
         val email = user.email?.trim()?.lowercase() ?: ""
 
-        // Admin identity is determined by the authenticated email,
-        // never by a user-editable Firestore role field.
-        if (email == ADMIN_EMAIL) {
+        if (email == OWNER_EMAIL) {
             user.reload().addOnSuccessListener {
-                val refreshed = auth.currentUser
-                if (refreshed?.isEmailVerified == true) {
+                if (auth.currentUser?.isEmailVerified == true) {
                     screen = "admin"
                 } else {
-                    refreshed?.sendEmailVerification()
-                    message = "Admin email verification required. Check your inbox."
+                    message = "Owner email verification required."
                     auth.signOut()
-                    screen = "auth"
+                    screen = "login"
                 }
             }.addOnFailureListener {
-                message = it.localizedMessage ?: "Admin verification failed."
+                message = it.localizedMessage ?: "Owner verification failed."
                 auth.signOut()
             }
             return
@@ -121,264 +165,437 @@ private fun TravelingPakistanApp() {
 
         db.collection("users").document(user.uid).get()
             .addOnSuccessListener { doc ->
-                val role = doc.getString("role") ?: ""
-                // Never allow a non-admin account to claim admin access.
-                if (role == "admin" || role !in listOf("customer", "driver")) {
-                    message = "Access denied. This account is not authorized."
+                if (!doc.exists()) {
+                    message = "User profile not found."
                     auth.signOut()
-                    screen = "auth"
+                    screen = "login"
                     return@addOnSuccessListener
                 }
 
-                name = doc.getString("name") ?: "User"
-                phone = doc.getString("phone") ?: ""
-                screen = role
+                val role = doc.getString("role") ?: ""
+                val accountStatus = doc.getString("accountStatus") ?: "active"
+
+                if (accountStatus != "active") {
+                    message = "Your account is suspended."
+                    auth.signOut()
+                    screen = "login"
+                    return@addOnSuccessListener
+                }
+
+                userName = doc.getString("name") ?: "User"
+                userPhone = doc.getString("phone") ?: ""
+
+                when (role) {
+                    "customer" -> screen = "customer"
+                    "driver" -> {
+                        if (doc.getString("driverStatus") == "approved") {
+                            screen = "driver"
+                        } else {
+                            screen = "pending"
+                        }
+                    }
+                    else -> {
+                        message = "Unauthorized account."
+                        auth.signOut()
+                        screen = "login"
+                    }
+                }
             }
             .addOnFailureListener {
-                message = it.localizedMessage ?: "Profile could not be loaded."
-                auth.signOut()
-                screen = "auth"
+                message = it.localizedMessage ?: "Account could not load."
             }
     }
 
     DisposableEffect(screen, auth.currentUser?.uid) {
-        registration?.remove()
-        registration = null
+        listener?.remove()
+        listener = null
+
         val uid = auth.currentUser?.uid
 
-        registration = when (screen) {
+        listener = when (screen) {
             "customer" -> if (uid != null) {
+                db.collection("routes")
+                    .whereEqualTo("active", true)
+                    .addSnapshotListener { snap, error ->
+                        if (error != null) {
+                            message = error.localizedMessage ?: "Routes error."
+                        }
+                        routes = snap?.documents?.map { it.toRoute() } ?: emptyList()
+                    }
+
                 db.collection("bookings")
                     .whereEqualTo("customerId", uid)
-                    .addSnapshotListener { snapshot, error ->
+                    .addSnapshotListener { snap, error ->
                         if (error != null) {
-                            message = error.localizedMessage ?: "Booking load failed."
+                            message = error.localizedMessage ?: "Bookings error."
                         }
-                        rides = snapshot?.documents?.mapNotNull { it.asRide() }
-                            ?: emptyList()
+                        bookings = snap?.documents?.map { it.toBooking() } ?: emptyList()
                     }
             } else null
 
             "driver" -> if (uid != null) {
                 db.collection("bookings")
                     .whereEqualTo("status", "pending")
-                    .addSnapshotListener { snapshot, error ->
+                    .addSnapshotListener { snap, error ->
                         if (error != null) {
-                            message = error.localizedMessage ?: "Requests load failed."
+                            message = error.localizedMessage ?: "Requests error."
                         }
-                        val pending = snapshot?.documents?.mapNotNull { it.asRide() }
-                            ?: emptyList()
+                        val pending = snap?.documents?.map { it.toBooking() } ?: emptyList()
 
                         db.collection("bookings")
                             .whereEqualTo("driverId", uid)
                             .get()
                             .addOnSuccessListener { mine ->
-                                val accepted = mine.documents.mapNotNull { it.asRide() }
-                                rides = (pending + accepted).distinctBy { it.id }
+                                val accepted = mine.documents.map { it.toBooking() }
+                                bookings = (pending + accepted).distinctBy { it.id }
                             }
                     }
             } else null
 
-            "admin" -> db.collection("bookings")
-                .addSnapshotListener { snapshot, error ->
-                    if (error != null) {
-                        message = error.localizedMessage ?: "Admin booking load failed."
+            "admin" -> {
+                db.collection("driverApplications")
+                    .whereEqualTo("status", "pending")
+                    .addSnapshotListener { snap, error ->
+                        if (error != null) {
+                            message = error.localizedMessage ?: "Driver applications error."
+                        }
+                        drivers = snap?.documents?.map { it.toDriver() } ?: emptyList()
                     }
-                    rides = snapshot?.documents?.mapNotNull { it.asRide() }
-                        ?: emptyList()
-                }
+
+                db.collection("bookings")
+                    .addSnapshotListener { snap, error ->
+                        if (error != null) {
+                            message = error.localizedMessage ?: "Admin bookings error."
+                        }
+                        bookings = snap?.documents?.map { it.toBooking() } ?: emptyList()
+                    }
+
+                db.collection("routes")
+                    .addSnapshotListener { snap, error ->
+                        if (error != null) {
+                            message = error.localizedMessage ?: "Routes error."
+                        }
+                        routes = snap?.documents?.map { it.toRoute() } ?: emptyList()
+                    }
+            }
 
             else -> null
         }
 
         onDispose {
-            registration?.remove()
-            registration = null
+            listener?.remove()
+            listener = null
         }
     }
 
     MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Blue,
-            background = Color(0xFFF3F6FC)
-        )
+        colorScheme = lightColorScheme(primary = Blue)
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = Color(0xFFF3F6FC)
         ) {
             when (screen) {
-                "auth" -> AuthPage(
+                "login" -> LoginPage(
                     message = message,
                     onLogin = { email, password ->
-                        if (email.trim().equals(ADMIN_EMAIL, true)) {
-                            auth.signInWithEmailAndPassword(
-                                email.trim(), password
-                            ).addOnSuccessListener {
-                                openProfile()
-                            }.addOnFailureListener {
+                        auth.signInWithEmailAndPassword(email.trim(), password)
+                            .addOnSuccessListener { loadAccount() }
+                            .addOnFailureListener {
                                 message = it.localizedMessage ?: "Login failed."
                             }
-                        } else {
-                            auth.signInWithEmailAndPassword(
-                                email.trim(), password
-                            ).addOnSuccessListener {
-                                openProfile()
-                            }.addOnFailureListener {
-                                message = it.localizedMessage ?: "Login failed."
-                            }
-                        }
                     },
-                    onRegister = { fullName, mobile, email, password, role ->
-                        if (email.trim().equals(ADMIN_EMAIL, true)) {
-                            message = "Admin account cannot register here."
-                            return@AuthPage
+                    onRegister = { name, phone, email, password, role, vehicle ->
+                        if (email.trim().equals(OWNER_EMAIL, true)) {
+                            message = "Owner account cannot register here."
+                            return@LoginPage
                         }
 
-                        if (role !in listOf("customer", "driver")) {
-                            message = "Invalid account type."
-                            return@AuthPage
-                        }
+                        auth.createUserWithEmailAndPassword(email.trim(), password)
+                            .addOnSuccessListener { result ->
+                                val user = result.user ?: return@addOnSuccessListener
 
-                        auth.createUserWithEmailAndPassword(
-                            email.trim(), password
-                        ).addOnSuccessListener { result ->
-                            val user = result.user ?: return@addOnSuccessListener
+                                val profile = hashMapOf<String, Any>(
+                                    "uid" to user.uid,
+                                    "name" to name.trim(),
+                                    "phone" to phone.trim(),
+                                    "email" to email.trim(),
+                                    "role" to role,
+                                    "accountStatus" to "active",
+                                    "createdAt" to FieldValue.serverTimestamp()
+                                )
 
-                            val data = mapOf(
-                                "uid" to user.uid,
-                                "name" to fullName.trim(),
-                                "phone" to mobile.trim(),
-                                "email" to email.trim(),
-                                "role" to role,
-                                "createdAt" to FieldValue.serverTimestamp()
-                            )
-
-                            db.collection("users").document(user.uid)
-                                .set(data)
-                                .addOnSuccessListener {
-                                    user.sendEmailVerification()
-                                    message = "Account created. Verify your email, then log in."
-                                    auth.signOut()
+                                if (role == "driver") {
+                                    profile["driverStatus"] = "pending"
+                                    profile["status"] = "Offline"
+                                    profile["vehicle"] = vehicle
                                 }
-                                .addOnFailureListener {
-                                    message = it.localizedMessage ?: "Profile save failed."
-                                }
-                        }.addOnFailureListener {
-                            message = it.localizedMessage ?: "Registration failed."
-                        }
+
+                                db.collection("users").document(user.uid)
+                                    .set(profile)
+                                    .addOnSuccessListener {
+                                        if (role == "driver") {
+                                            db.collection("driverApplications")
+                                                .document(user.uid)
+                                                .set(
+                                                    mapOf(
+                                                        "uid" to user.uid,
+                                                        "name" to name.trim(),
+                                                        "phone" to phone.trim(),
+                                                        "vehicle" to vehicle,
+                                                        "status" to "pending",
+                                                        "createdAt" to FieldValue.serverTimestamp()
+                                                    )
+                                                )
+                                                .addOnSuccessListener {
+                                                    user.sendEmailVerification()
+                                                    message = "Driver request submitted. Verify email and wait for Owner approval."
+                                                    auth.signOut()
+                                                }
+                                                .addOnFailureListener {
+                                                    message = it.localizedMessage ?: "Application failed."
+                                                }
+                                        } else {
+                                            user.sendEmailVerification()
+                                            message = "Account created. Verify email, then login."
+                                            auth.signOut()
+                                        }
+                                    }
+                                    .addOnFailureListener {
+                                        message = it.localizedMessage ?: "Profile save failed."
+                                    }
+                            }
+                            .addOnFailureListener {
+                                message = it.localizedMessage ?: "Registration failed."
+                            }
                     }
                 )
 
+                "pending" -> PendingPage(
+                    message = "Your driver application is waiting for Owner approval.",
+                    onLogout = { logout() }
+                )
+
                 "customer" -> CustomerPage(
-                    name = name,
-                    rides = rides,
+                    name = userName,
+                    phone = userPhone,
+                    routes = routes,
+                    bookings = bookings,
                     message = message,
-                    onBook = { vehicle, pickup, destination, seat, fare ->
+                    onBook = { route ->
                         val user = auth.currentUser ?: return@CustomerPage
                         val data = hashMapOf<String, Any>(
                             "customerId" to user.uid,
-                            "customerName" to name,
-                            "customerPhone" to phone,
-                            "vehicle" to vehicle,
-                            "pickup" to pickup,
-                            "destination" to destination,
-                            "seat" to seat,
-                            "fare" to fare,
-                            "status" to "pending",
+                            "customerName" to userName,
+                            "customerPhone" to userPhone,
+                            "routeId" to route.id,
+                            "from" to route.from,
+                            "to" to route.to,
+                            "vehicle" to route.vehicle,
+                            "seat" to route.seat,
+                            "fare" to route.fare,
                             "driverId" to "",
                             "driverName" to "",
                             "driverPhone" to "",
-                            "rejectedDrivers" to emptyList<String>(),
+                            "status" to "pending",
                             "rating" to 0L,
                             "createdAt" to FieldValue.serverTimestamp()
                         )
+
                         db.collection("bookings").add(data)
                             .addOnSuccessListener {
-                                message = "Booking request sent."
+                                message = "Booking request submitted."
                             }
                             .addOnFailureListener {
                                 message = it.localizedMessage ?: "Booking failed."
                             }
                     },
-                    onRate = { id, stars ->
-                        db.collection("bookings").document(id)
+                    onRate = { booking, rating ->
+                        db.collection("bookings").document(booking.id)
                             .update(
-                                "rating", stars,
+                                "rating", rating,
                                 "ratedAt", FieldValue.serverTimestamp()
                             )
+                            .addOnSuccessListener {
+                                db.collection("reviews").add(
+                                    mapOf(
+                                        "bookingId" to booking.id,
+                                        "customerId" to booking.customerId,
+                                        "driverId" to booking.driverId,
+                                        "rating" to rating,
+                                        "createdAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                                message = "Thank you for your rating."
+                            }
+                    },
+                    onComplaint = { booking, details ->
+                        val user = auth.currentUser ?: return@CustomerPage
+                        db.collection("complaints").add(
+                            mapOf(
+                                "bookingId" to booking.id,
+                                "createdBy" to user.uid,
+                                "againstUser" to booking.driverId,
+                                "details" to details,
+                                "status" to "open",
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        ).addOnSuccessListener {
+                            message = "Complaint sent to Owner."
+                        }
                     },
                     onLogout = { logout() }
                 )
 
                 "driver" -> DriverPage(
-                    name = name,
-                    phone = phone,
-                    rides = rides,
+                    name = userName,
+                    phone = userPhone,
+                    bookings = bookings,
                     message = message,
-                    onAccept = { ride ->
+                    onStatus = { status ->
+                        val uid = auth.currentUser?.uid ?: return@DriverPage
+                        db.collection("users").document(uid)
+                            .update("status", status)
+                            .addOnSuccessListener {
+                                message = "Availability updated."
+                            }
+                    },
+                    onAccept = { booking ->
                         val user = auth.currentUser ?: return@DriverPage
                         db.runTransaction { transaction ->
-                            val ref = db.collection("bookings").document(ride.id)
-                            val doc = transaction.get(ref)
-                            check(doc.getString("status") == "pending") {
-                                "This booking has already been accepted."
+                            val bookingRef = db.collection("bookings").document(booking.id)
+                            val driverRef = db.collection("users").document(user.uid)
+                            val bookingDoc = transaction.get(bookingRef)
+                            val driverDoc = transaction.get(driverRef)
+
+                            check(bookingDoc.getString("status") == "pending") {
+                                "This booking is no longer available."
                             }
+                            check(driverDoc.getString("driverStatus") == "approved") {
+                                "Driver is not approved."
+                            }
+                            check(driverDoc.getString("accountStatus") == "active") {
+                                "Driver account is suspended."
+                            }
+                            check(driverDoc.getString("status") == "Available") {
+                                "Set your status to Available first."
+                            }
+
                             transaction.update(
-                                ref,
+                                bookingRef,
                                 mapOf(
                                     "status" to "accepted",
                                     "driverId" to user.uid,
-                                    "driverName" to name,
-                                    "driverPhone" to phone,
+                                    "driverName" to userName,
+                                    "driverPhone" to userPhone,
                                     "acceptedAt" to FieldValue.serverTimestamp()
                                 )
                             )
+                            transaction.update(driverRef, "status", "On Route")
                         }.addOnFailureListener {
-                            message = it.localizedMessage ?: "Accept failed."
+                            message = it.localizedMessage ?: "Could not accept booking."
                         }
                     },
-                    onReject = { ride ->
-                        val id = auth.currentUser?.uid ?: return@DriverPage
-                        db.collection("bookings").document(ride.id)
-                            .update(
-                                "rejectedDrivers",
-                                FieldValue.arrayUnion(id)
-                            ).addOnFailureListener {
-                                message = it.localizedMessage ?: "Reject failed."
-                            }
-                    },
-                    onComplete = { ride ->
-                        db.collection("bookings").document(ride.id)
+                    onComplete = { booking ->
+                        val uid = auth.currentUser?.uid ?: return@DriverPage
+                        db.collection("bookings").document(booking.id)
                             .update(
                                 "status", "completed",
                                 "completedAt", FieldValue.serverTimestamp()
-                            ).addOnFailureListener {
-                                message = it.localizedMessage ?: "Update failed."
+                            )
+                            .addOnSuccessListener {
+                                db.collection("users").document(uid)
+                                    .update("status", "Available")
+                                message = "Ride completed."
                             }
+                    },
+                    onComplaint = { booking, details ->
+                        val user = auth.currentUser ?: return@DriverPage
+                        db.collection("complaints").add(
+                            mapOf(
+                                "bookingId" to booking.id,
+                                "createdBy" to user.uid,
+                                "againstUser" to booking.customerId,
+                                "details" to details,
+                                "status" to "open",
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        ).addOnSuccessListener {
+                            message = "Complaint sent."
+                        }
                     },
                     onLogout = { logout() }
                 )
 
                 "admin" -> AdminPage(
-                    rides = rides,
-                    commission = commission,
+                    drivers = drivers,
+                    bookings = bookings,
+                    routes = routes,
                     message = message,
-                    onCommission = { commission = it },
-                    onSave = {
-                        val value = commission.toDoubleOrNull()
-                        if (value == null || value !in 0.0..50.0) {
-                            message = "Commission must be between 0 and 50."
-                        } else {
-                            db.collection("appSettings").document("main")
-                                .set(mapOf("commissionPercent" to value))
-                                .addOnSuccessListener {
-                                    message = "Commission saved."
-                                }
-                                .addOnFailureListener {
-                                    message = it.localizedMessage ?: "Save failed."
-                                }
+                    onApprove = { driver ->
+                        val batch = db.batch()
+                        batch.update(
+                            db.collection("users").document(driver.uid),
+                            "driverStatus", "approved"
+                        )
+                        batch.update(
+                            db.collection("driverApplications").document(driver.uid),
+                            "status", "approved"
+                        )
+                        batch.commit().addOnSuccessListener {
+                            message = "Driver approved."
+                        }.addOnFailureListener {
+                            message = it.localizedMessage ?: "Approval failed."
                         }
+                    },
+                    onReject = { driver ->
+                        val batch = db.batch()
+                        batch.update(
+                            db.collection("users").document(driver.uid),
+                            "driverStatus", "rejected"
+                        )
+                        batch.update(
+                            db.collection("driverApplications").document(driver.uid),
+                            "status", "rejected"
+                        )
+                        batch.commit().addOnSuccessListener {
+                            message = "Driver rejected."
+                        }
+                    },
+                    onSuspend = { driver ->
+                        db.collection("users").document(driver.uid)
+                            .update("accountStatus", "suspended")
+                            .addOnSuccessListener {
+                                message = "Driver suspended."
+                            }
+                    },
+                    onAddRoute = { from, to, vehicle, seat, fare ->
+                        db.collection("routes").add(
+                            mapOf(
+                                "from" to from,
+                                "to" to to,
+                                "vehicle" to vehicle,
+                                "seat" to seat,
+                                "fare" to fare,
+                                "active" to true,
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        ).addOnSuccessListener {
+                            message = "Route fare added."
+                        }.addOnFailureListener {
+                            message = it.localizedMessage ?: "Route save failed."
+                        }
+                    },
+                    onDeleteRoute = { route ->
+                        db.collection("routes").document(route.id)
+                            .delete()
+                    },
+                    onResolveComplaint = { complaintId ->
+                        db.collection("complaints").document(complaintId)
+                            .update(
+                                "status", "resolved",
+                                "resolvedAt", FieldValue.serverTimestamp()
+                            )
                     },
                     onLogout = { logout() }
                 )
@@ -388,17 +605,18 @@ private fun TravelingPakistanApp() {
 }
 
 @Composable
-private fun AuthPage(
+private fun LoginPage(
     message: String,
     onLogin: (String, String) -> Unit,
-    onRegister: (String, String, String, String, String) -> Unit
+    onRegister: (String, String, String, String, String, String) -> Unit
 ) {
-    var isRegister by remember { mutableStateOf(false) }
-    var fullName by remember { mutableStateOf("") }
-    var mobile by remember { mutableStateOf("") }
+    var register by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("customer") }
+    var vehicle by remember { mutableStateOf("Car") }
 
     Column(
         Modifier.fillMaxSize()
@@ -406,45 +624,60 @@ private fun AuthPage(
             .padding(22.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text("TRAVELING", color = Blue, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text("PAKISTAN", color = Navy, fontWeight = FontWeight.ExtraBold, fontSize = 34.sp)
+        Text("TRAVELING", color = Blue, fontWeight = FontWeight.Bold)
+        Text("PAKISTAN", color = Navy, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
         Text("Your journey, your Pakistan.")
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
 
         Card(Modifier.fillMaxWidth()) {
             Column(
                 Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Text(
-                    if (isRegister) "Create account" else "Welcome back",
+                    if (register) "Create account" else "Login",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold
                 )
 
-                if (isRegister) {
+                if (register) {
                     OutlinedTextField(
-                        fullName, { fullName = it },
+                        name, { name = it },
                         label = { Text("Full name") },
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        mobile, { mobile = it },
+                        phone, { phone = it },
                         label = { Text("Mobile number") },
                         modifier = Modifier.fillMaxWidth()
                     )
+
                     Text("Account type")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row {
                         FilterChip(
                             selected = role == "customer",
                             onClick = { role = "customer" },
                             label = { Text("Customer") }
                         )
+                        Spacer(Modifier.width(6.dp))
                         FilterChip(
                             selected = role == "driver",
                             onClick = { role = "driver" },
                             label = { Text("Driver") }
                         )
+                    }
+
+                    if (role == "driver") {
+                        Text("Vehicle type")
+                        Row {
+                            listOf("Bike", "Car", "Van").forEach {
+                                FilterChip(
+                                    selected = vehicle == it,
+                                    onClick = { vehicle = it },
+                                    label = { Text(it) }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -455,7 +688,7 @@ private fun AuthPage(
                 )
                 OutlinedTextField(
                     password, { password = it },
-                    label = { Text("Password") },
+                    label = { Text("Password (minimum 6 characters)") },
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -463,29 +696,46 @@ private fun AuthPage(
                 Button(
                     onClick = {
                         if (email.isBlank() || password.length < 6) return@Button
-                        if (isRegister) {
-                            if (fullName.isBlank() || mobile.isBlank()) return@Button
-                            onRegister(fullName, mobile, email, password, role)
+
+                        if (register) {
+                            if (name.isBlank() || phone.isBlank()) return@Button
+                            onRegister(name, phone, email, password, role, vehicle)
                         } else {
                             onLogin(email, password)
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isRegister) "Register" else "Login")
+                    Text(if (register) "Register" else "Login")
                 }
 
-                TextButton(onClick = { isRegister = !isRegister }) {
-                    Text(
-                        if (isRegister) "Already have an account? Login"
-                        else "Create new account"
-                    )
+                TextButton(onClick = { register = !register }) {
+                    Text(if (register) "Already registered? Login" else "Create account")
                 }
 
                 if (message.isNotBlank()) {
-                    Text(message, color = Color(0xFFB42318))
+                    Text(message, color = Red)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PendingPage(
+    message: String,
+    onLogout: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().padding(25.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Driver Application", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Text(message)
+        Spacer(Modifier.height(18.dp))
+        Button(onClick = onLogout) {
+            Text("Logout")
         }
     }
 }
@@ -493,126 +743,116 @@ private fun AuthPage(
 @Composable
 private fun CustomerPage(
     name: String,
-    rides: List<Ride>,
+    phone: String,
+    routes: List<RouteItem>,
+    bookings: List<BookingItem>,
     message: String,
-    onBook: (String, String, String, String, Double) -> Unit,
-    onRate: (String, Long) -> Unit,
+    onBook: (RouteItem) -> Unit,
+    onRate: (BookingItem, Long) -> Unit,
+    onComplaint: (BookingItem, String) -> Unit,
     onLogout: () -> Unit
 ) {
-    var vehicle by remember { mutableStateOf("Bike") }
-    var pickup by remember { mutableStateOf("") }
-    var destination by remember { mutableStateOf("") }
-    var seat by remember { mutableStateOf("Bike") }
-    var fare by remember { mutableStateOf("") }
+    var selectedVehicle by remember { mutableStateOf("All") }
+    var complaintText by remember { mutableStateOf("") }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
     ) {
-        TopHeader("Hello, $name", "Customer dashboard", onLogout)
+        Header("Hello, $name", "Customer dashboard", onLogout)
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(15.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                Text("Book your ride", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("Bike", "Car", "Van").forEach { item ->
-                        FilterChip(
-                            selected = vehicle == item,
-                            onClick = {
-                                vehicle = item
-                                seat = if (item == "Bike") "Bike" else "Full vehicle"
-                            },
-                            label = { Text(item) }
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    pickup, { pickup = it },
-                    label = { Text("Pickup complete address") },
-                    modifier = Modifier.fillMaxWidth()
+        Text("Choose vehicle", fontWeight = FontWeight.Bold)
+        Row {
+            listOf("All", "Bike", "Car", "Van").forEach {
+                FilterChip(
+                    selected = selectedVehicle == it,
+                    onClick = { selectedVehicle = it },
+                    label = { Text(it) }
                 )
-                OutlinedTextField(
-                    destination, { destination = it },
-                    label = { Text("Destination complete address") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (vehicle != "Bike") {
-                    Text("Choose seat")
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        listOf("Front seat", "Back seat", "Full vehicle").forEach {
-                            FilterChip(
-                                selected = seat == it,
-                                onClick = { seat = it },
-                                label = { Text(it, fontSize = 10.sp) }
-                            )
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    fare, { fare = it },
-                    label = { Text("Agreed fare (PKR)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Button(
-                    onClick = {
-                        val amount = fare.toDoubleOrNull()
-                        if (pickup.isNotBlank() && destination.isNotBlank() &&
-                            amount != null && amount > 0
-                        ) {
-                            onBook(vehicle, pickup.trim(), destination.trim(), seat, amount)
-                            pickup = ""
-                            destination = ""
-                            fare = ""
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Find a driver")
-                }
-                if (message.isNotBlank()) Text(message, color = Blue)
+                Spacer(Modifier.width(4.dp))
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Text("Available fixed routes", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        val shownRoutes = routes.filter {
+            selectedVehicle == "All" || it.vehicle == selectedVehicle
+        }
+
+        if (shownRoutes.isEmpty()) {
+            Text("No routes available. Please check later.")
+        }
+
+        shownRoutes.forEach { route ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Column(
+                    Modifier.padding(13.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text("${route.from} → ${route.to}", fontWeight = FontWeight.Bold)
+                    Text("${route.vehicle} • ${route.seat}")
+                    Text("Fixed fare: PKR ${route.fare.toLong()}")
+                    Button(
+                        onClick = { onBook(route) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Book this option")
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(15.dp))
         Text("My bookings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
 
-        if (rides.isEmpty()) Text("No bookings yet.")
-
-        rides.forEach { ride ->
+        bookings.forEach { booking ->
             Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                 Column(
                     Modifier.padding(13.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("${ride.vehicle} • ${ride.seat}", fontWeight = FontWeight.Bold)
-                    Text("From: ${ride.pickup}")
-                    Text("To: ${ride.destination}")
-                    Text("Fare: PKR ${ride.fare.toLong()}")
-                    Text("Status: ${ride.status.uppercase()}", color = Blue)
-                    if (ride.status == "accepted") {
-                        Text("Driver: ${ride.driverName}")
-                        Text("Driver phone: ${ride.driverPhone}")
+                    Text("${booking.from} → ${booking.to}", fontWeight = FontWeight.Bold)
+                    Text("${booking.vehicle} • ${booking.seat}")
+                    Text("Fare: PKR ${booking.fare.toLong()}")
+                    Text("Status: ${booking.status.uppercase()}", color = Blue)
+
+                    if (booking.status == "accepted" || booking.status == "completed") {
+                        Text("Driver: ${booking.driverName}")
+                        Text("Driver phone: ${booking.driverPhone}")
                     }
-                    if (ride.status == "completed" && ride.rating == 0L) {
-                        Text("Rate your driver")
+
+                    if (booking.status == "completed" && booking.rating == 0L) {
+                        Text("Rate driver")
                         Row {
                             (1L..5L).forEach { star ->
-                                TextButton(onClick = { onRate(ride.id, star) }) {
+                                TextButton(onClick = { onRate(booking, star) }) {
                                     Text("★$star")
                                 }
                             }
                         }
-                    } else if (ride.rating > 0) {
-                        Text("Rating: ${ride.rating}/5")
+                    }
+
+                    OutlinedTextField(
+                        complaintText,
+                        { complaintText = it },
+                        label = { Text("Complaint details") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (complaintText.isNotBlank()) {
+                                onComplaint(booking, complaintText)
+                                complaintText = ""
+                            }
+                        }
+                    ) {
+                        Text("Submit complaint")
                     }
                 }
             }
         }
+
+        if (message.isNotBlank()) Text(message, color = Blue)
     }
 }
 
@@ -620,118 +860,279 @@ private fun CustomerPage(
 private fun DriverPage(
     name: String,
     phone: String,
-    rides: List<Ride>,
+    bookings: List<BookingItem>,
     message: String,
-    onAccept: (Ride) -> Unit,
-    onReject: (Ride) -> Unit,
-    onComplete: (Ride) -> Unit,
+    onStatus: (String) -> Unit,
+    onAccept: (BookingItem) -> Unit,
+    onComplete: (BookingItem) -> Unit,
+    onComplaint: (BookingItem, String) -> Unit,
     onLogout: () -> Unit
 ) {
-    val myId = auth.currentUser?.uid ?: ""
+    var complaintText by remember { mutableStateOf("") }
+    val uid = auth.currentUser?.uid ?: ""
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
     ) {
-        TopHeader("Driver: $name", phone, onLogout)
+        Header("Driver: $name", phone, onLogout)
+
+        Text("VERIFIED DRIVER", color = Red, fontWeight = FontWeight.ExtraBold)
+        Text("Availability", fontWeight = FontWeight.Bold)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf("Available", "Offline").forEach {
+                Button(onClick = { onStatus(it) }) {
+                    Text(it)
+                }
+            }
+        }
+
+        Text("New booking requests", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+        bookings.filter { it.status == "pending" }.forEach { booking ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Column(Modifier.padding(13.dp)) {
+                    Text("${booking.from} → ${booking.to}", fontWeight = FontWeight.Bold)
+                    Text("${booking.vehicle} • ${booking.seat}")
+                    Text("Fare: PKR ${booking.fare.toLong()}")
+                    Button(onClick = { onAccept(booking) }) {
+                        Text("Accept booking")
+                    }
+                }
+            }
+        }
+
+        Text("My active rides", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+        bookings.filter {
+            it.driverId == uid && it.status == "accepted"
+        }.forEach { booking ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Column(Modifier.padding(13.dp)) {
+                    Text("${booking.from} → ${booking.to}")
+                    Text("Customer: ${booking.customerName}")
+                    Text("Customer phone: ${booking.customerPhone}")
+                    Text("Fare: PKR ${booking.fare.toLong()}")
+                    Button(onClick = { onComplete(booking) }) {
+                        Text("Mark ride completed")
+                    }
+
+                    OutlinedTextField(
+                        complaintText,
+                        { complaintText = it },
+                        label = { Text("Complaint about customer") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (complaintText.isNotBlank()) {
+                                onComplaint(booking, complaintText)
+                                complaintText = ""
+                            }
+                        }
+                    ) {
+                        Text("Submit complaint")
+                    }
+                }
+            }
+        }
+
         if (message.isNotBlank()) Text(message, color = Blue)
-
-        Text("New requests", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        val available = rides.filter {
-            it.status == "pending" && myId !in it.rejectedDrivers
-        }
-
-        if (available.isEmpty()) Text("No new requests.")
-
-        available.forEach { ride ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                Column(
-                    Modifier.padding(13.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text("${ride.vehicle} • ${ride.seat}", fontWeight = FontWeight.Bold)
-                    Text("Customer: ${ride.customerName}")
-                    Text("Pickup: ${ride.pickup}")
-                    Text("Destination: ${ride.destination}")
-                    Text("Fare: PKR ${ride.fare.toLong()}")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onAccept(ride) }) { Text("Accept") }
-                        OutlinedButton(onClick = { onReject(ride) }) { Text("Reject") }
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        Text("My accepted rides", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-
-        rides.filter { it.driverId == myId && it.status == "accepted" }.forEach { ride ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                Column(
-                    Modifier.padding(13.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text("${ride.vehicle} • PKR ${ride.fare.toLong()}", fontWeight = FontWeight.Bold)
-                    Text("Customer: ${ride.customerName}")
-                    Text("Customer phone: ${ride.customerPhone}")
-                    Text("Pickup: ${ride.pickup}")
-                    Text("Destination: ${ride.destination}")
-                    Button(onClick = { onComplete(ride) }) {
-                        Text("Mark completed")
-                    }
-                }
-            }
-        }
     }
 }
 
 @Composable
 private fun AdminPage(
-    rides: List<Ride>,
-    commission: String,
+    drivers: List<DriverItem>,
+    bookings: List<BookingItem>,
+    routes: List<RouteItem>,
     message: String,
-    onCommission: (String) -> Unit,
-    onSave: () -> Unit,
+    onApprove: (DriverItem) -> Unit,
+    onReject: (DriverItem) -> Unit,
+    onSuspend: (DriverItem) -> Unit,
+    onAddRoute: (String, String, String, String, Double) -> Unit,
+    onDeleteRoute: (RouteItem) -> Unit,
+    onResolveComplaint: (String) -> Unit,
     onLogout: () -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
-    ) {
-        TopHeader("Owner Admin Panel", "Booking overview and settings", onLogout)
+    var from by remember { mutableStateOf("") }
+    var to by remember { mutableStateOf("") }
+    var vehicle by remember { mutableStateOf("Car") }
+    var seat by remember { mutableStateOf("Full vehicle") }
+    var fare by remember { mutableStateOf("") }
+    var complaintItems by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(15.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Commission control", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                OutlinedTextField(
-                    commission, onCommission,
-                    label = { Text("Commission percent (0–50)") }
-                )
-                Button(onClick = onSave) { Text("Save commission") }
-                if (message.isNotBlank()) Text(message, color = Blue)
+    DisposableEffect(Unit) {
+        val reg = db.collection("complaints")
+            .whereEqualTo("status", "open")
+            .addSnapshotListener { snap, _ ->
+                complaintItems = snap?.documents?.map {
+                    it.id to (it.getString("details") ?: "Complaint")
+                } ?: emptyList()
+            }
+        onDispose { reg.remove() }
+    }
+
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Header("OWNER ADMIN PANEL", "Traveling Pakistan", onLogout)
+
+        Text("Pending driver applications", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+        if (drivers.isEmpty()) Text("No pending driver applications.")
+
+        drivers.forEach { driver ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Column(Modifier.padding(13.dp)) {
+                    Text(driver.name, fontWeight = FontWeight.Bold)
+                    Text("Phone: ${driver.phone}")
+                    Text("Vehicle: ${driver.vehicle}")
+                    Text("Status: ${driver.driverStatus}")
+                    Row {
+                        Button(onClick = { onApprove(driver) }) {
+                            Text("Approve")
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        OutlinedButton(onClick = { onReject(driver) }) {
+                            Text("Reject")
+                        }
+                    }
+                }
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-        Text("Total bookings: ${rides.size}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(15.dp))
+        Text("Add fixed route and fare", fontSize = 20.sp, fontWeight = FontWeight.Bold)
 
-        rides.forEach { ride ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("${ride.vehicle} • ${ride.status}", fontWeight = FontWeight.Bold)
-                    Text("${ride.pickup} → ${ride.destination}")
-                    Text("Fare: PKR ${ride.fare.toLong()}")
-                    Text("Customer: ${ride.customerName}")
-                    if (ride.driverName.isNotBlank()) Text("Driver: ${ride.driverName}")
+        OutlinedTextField(
+            from, { from = it },
+            label = { Text("From city") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            to, { to = it },
+            label = { Text("To city") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Text("Vehicle")
+        Row {
+            listOf("Bike", "Car", "Van").forEach {
+                FilterChip(
+                    selected = vehicle == it,
+                    onClick = {
+                        vehicle = it
+                        seat = if (it == "Bike") "Bike" else "Full vehicle"
+                    },
+                    label = { Text(it) }
+                )
+            }
+        }
+
+        if (vehicle != "Bike") {
+            Text("Seat option")
+            Row {
+                listOf("Front seat", "Back seat", "Full vehicle").forEach {
+                    FilterChip(
+                        selected = seat == it,
+                        onClick = { seat = it },
+                        label = { Text(it) }
+                    )
                 }
             }
+        }
+
+        OutlinedTextField(
+            fare, { fare = it },
+            label = { Text("Fixed fare in PKR") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Button(
+            onClick = {
+                val amount = fare.toDoubleOrNull()
+                if (from.isNotBlank() && to.isNotBlank() && amount != null && amount > 0) {
+                    onAddRoute(from.trim(), to.trim(), vehicle, seat, amount)
+                    from = ""
+                    to = ""
+                    fare = ""
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Save route and fare")
+        }
+
+        Text("Current routes", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+        routes.forEach { route ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(10.dp)) {
+                    Text("${route.from} → ${route.to}")
+                    Text("${route.vehicle} / ${route.seat}")
+                    Text("PKR ${route.fare.toLong()}")
+                    TextButton(onClick = { onDeleteRoute(route) }) {
+                        Text("Delete route", color = Red)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(15.dp))
+        Text("Booking overview", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Total bookings: ${bookings.size}")
+
+        bookings.forEach { booking ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(10.dp)) {
+                    Text("${booking.from} → ${booking.to}", fontWeight = FontWeight.Bold)
+                    Text("${booking.vehicle} • PKR ${booking.fare.toLong()}")
+                    Text("Status: ${booking.status}")
+                    Text("Customer: ${booking.customerName}")
+                    if (booking.driverName.isNotBlank()) {
+                        Text("Driver: ${booking.driverName}")
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(15.dp))
+        Text("Open complaints", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+        if (complaintItems.isEmpty()) Text("No open complaints.")
+
+        complaintItems.forEach { item ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(10.dp)) {
+                    Text(item.second)
+                    Button(onClick = { onResolveComplaint(item.first) }) {
+                        Text("Mark resolved")
+                    }
+                }
+            }
+        }
+
+        Text("Driver management", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        drivers.forEach { driver ->
+            Text("${driver.name} • ${driver.status}")
+            OutlinedButton(onClick = { onSuspend(driver) }) {
+                Text("Suspend driver")
+            }
+        }
+
+        if (message.isNotBlank()) {
+            Text(message, color = Blue)
         }
     }
 }
 
 @Composable
-private fun TopHeader(
+private fun Header(
     title: String,
     subtitle: String,
     onLogout: () -> Unit
@@ -741,10 +1142,12 @@ private fun TopHeader(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Navy)
+            Text(title, color = Navy, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
             Text(subtitle, color = Color.Gray, fontSize = 12.sp)
         }
-        TextButton(onClick = onLogout) { Text("Logout") }
+        TextButton(onClick = onLogout) {
+            Text("Logout")
+        }
     }
-    Spacer(Modifier.height(13.dp))
+    Spacer(Modifier.height(14.dp))
 }
