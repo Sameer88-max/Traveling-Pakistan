@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "291510104437",
+    "project_id": "traveling-pakistan",
+    "storage_bucket": "traveling-pakistan.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:291510104437:android:f176e5cf69f3cd9990e33c",
+        "android_client_info": {
+          "package_name": "com.travelingpakistan.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDWuJluLT6MF3Z7cjcsDPTPycxr97eB9H8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
